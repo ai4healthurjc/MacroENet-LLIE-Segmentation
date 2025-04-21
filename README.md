@@ -33,7 +33,7 @@ To train MacroE-Net-based model for low-light enhancement in macroscopic images:
 ```console
 python MacroENet_code/lowlight_train_optimized_plus.py --lowlight_images_path=[path to macroscopics image of train subset] --lr=0.0001 --weight_decay=0.0001 --grad_clip_norm=0.1 --num_epochs=250 --train_batch_size=8 --val_batch_size=4 --early_stopping_threshold=80 --num_trials=50 --snapshots_folder=[path to save trained MacroE-Net model] --pretrain_dir=True --pretrain_dir=[path of the pre-trained model]
 ```
-The Zero-DCE models are saved in: `MacroENet_code/snapshots`
+The MacroE-Net models are saved in: `MacroENet_code/snapshots`
 
 By default, the following paths are set:
 ```console
