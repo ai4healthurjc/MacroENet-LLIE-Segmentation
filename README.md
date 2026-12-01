@@ -2,12 +2,13 @@
 
 This repository contains the code to reproduce the results of the paper *"MacroE-Net: Domain-Adapted Zero-Reference Illumination Enhancement for Macroscopic Skin Lesion Images"*.
 
-MacroE-Net adapts Zero-DCE to macroscopic skin lesion images through:
-1. **Layer-selective transfer learning**: DCE-Net is initialized with the Zero-DCE weights pretrained on SICE, and only its final convolutional layer is trained (13,848 of 79,416 parameters).
-2. **A dermatology-oriented no-reference loss**: the Zero-DCE losses (spatial consistency, exposure control, color constancy, and illumination smoothness) are extended with the luminance ordinal distortion (LOD, differentiable surrogate), MUSIQ, and IL-NIQE.
-3. **Bayesian optimization** of the seven loss weights and the learning rate with Optuna (TPE, 50 trials of 5 epochs).
+MacroE-Net is, to our knowledge, the first unsupervised deep learning framework for illumination enhancement of macroscopic skin lesion images. It requires no paired or annotated training data and builds on Zero-DCE with three domain-specific components:
 
-Enhancement is evaluated with 13 no-reference image quality assessment (NR-IQA) metrics on Waterloo, PAD-UFES-20, and Derm7pt, and through lesion segmentation with five U-Net-based architectures on Waterloo.
+1. **Layer-selective domain adaptation.** Only the curve-estimation layer of DCE-Net is adapted to skin lesion images, while the low-level features learned on natural scenes are preserved. This enables domain adaptation with small dermatological datasets (13,848 trainable parameters).
+2. **Dermatology-oriented no-reference loss.** A multi-objective loss that jointly preserves the local intensity ordering at lesion boundaries (differentiable luminance ordinal distortion, LOD), rewards perceptual quality across scales (MUSIQ), and penalizes local artifacts that hide diagnostic features (IL-NIQE).
+3. **Automatic loss weighting.** All loss weights and the learning rate are selected by Bayesian optimization (Optuna, TPE) instead of being fixed manually.
+
+MacroE-Net outperforms supervised skin-specific methods and general-purpose unsupervised methods on most of 13 no-reference image quality metrics across three datasets, two of them unseen during training (Waterloo, PAD-UFES-20, and Derm7pt), and improves downstream lesion segmentation with five U-Net-based architectures.
 
 ## Repository structure
 
@@ -16,13 +17,13 @@ MacroENet_code/
   make_waterloo_splits.py            # five Waterloo train/test partitions
   lowlight_train_optimized_plus.py   # Bayesian search + training of MacroE-Net
   lowlight_test.py                   # enhancement with a trained model
-  nriqa_eval.py                      # 13 NR-IQA metrics + Wilcoxon/FDR tests (Table 4)
-  lesion_aware_analysis.py           # CIELAB spatial analysis of the correction (Fig. 4)
+  nriqa_eval.py                      # 13 NR-IQA metrics + Wilcoxon/FDR tests
+  lesion_aware_analysis.py           # CIELAB spatial analysis of the correction
   inference_time.py                  # inference time per image
   util/                              # DCE-Net, loss functions, training utilities
   snapshots/                         # place Epoch99.pth here (see Installation)
 U-Net_segmentation/
-  skin_lesion_segmentation.py        # training and evaluation of the U-Net-based models (Table 5)
+  skin_lesion_segmentation.py        # training and evaluation of the U-Net-based models
   generate_mask.py                   # predicted lesion masks
   util/                              # models, data loading, metrics
 ```
@@ -69,9 +70,9 @@ python MacroENet_code/lowlight_test.py --zero_dce_model <trained_model.pth>
 ```
 Images in `MacroENet_code/data/test_data` are enhanced and saved in `MacroENet_code/data/result`. PAD-UFES-20 and Derm7pt are enhanced with each of the five partition-specific models, and image-level scores are averaged across models.
 
-## 4. NR-IQA evaluation (Table 4)
+## 4. NR-IQA evaluation
 
-All images are resized to 256x256. The 13 metrics (LOD, BRISQUE, CLIP-IQA, HYPER-IQA, IL-NIQE, LIQE, MANIQA, MUSIQ, NIQE, NRQM, PI, Q-Align, and entropy) are computed with pyiqa 0.1.13, and LOD with the exact permutation-based formulation of Eq. 3 (3x3 windows, 27 RGB values). Every method is compared with MacroE-Net with the Wilcoxon signed-rank test and Benjamini-Hochberg FDR correction.
+All images are resized to 256x256. The 13 metrics (LOD, BRISQUE, CLIP-IQA, HYPER-IQA, IL-NIQE, LIQE, MANIQA, MUSIQ, NIQE, NRQM, PI, Q-Align, and entropy) are computed with pyiqa 0.1.13, and LOD with the exact permutation-based formulation (3x3 windows, 27 RGB values). Every method is compared with MacroE-Net with the Wilcoxon signed-rank test and Benjamini-Hochberg FDR correction.
 ```console
 python MacroENet_code/nriqa_eval.py --dataset waterloo --originals <original_images> \
     --methods MacroE-Net=<dir> Zero-DCE=<dir> IECET=<dir> EMST=<dir> ... \
@@ -79,7 +80,7 @@ python MacroENet_code/nriqa_eval.py --dataset waterloo --originals <original_ima
 ```
 For Waterloo, `--include_dir` keeps only the images that belong to the test set of at least one partition.
 
-## 5. Spatial analysis of the correction (Fig. 4)
+## 5. Spatial analysis of the correction
 
 CIELAB analysis of the correction: change in lightness (Delta L*), correction index, lesion versus skin brightening (Waterloo masks), chromatic shift (Delta a*b*), and lesion-skin color contrast (CIE76).
 ```console
@@ -88,7 +89,7 @@ python MacroENet_code/lesion_aware_analysis.py --waterloo_dir <waterloo_images_a
 ```
 Run `python MacroENet_code/lesion_aware_analysis.py -h` for all options (external datasets, examples).
 
-## 6. Lesion segmentation (Table 5)
+## 6. Lesion segmentation
 
 Place the images (original images, or images enhanced by one method) together with their masks in `U-Net_segmentation/data`. The five partitions are generated automatically (80% training / 20% test, with 20% of the training images used for validation; `random_state = 0..4`):
 ```console
