@@ -20,7 +20,6 @@ import util.consts as consts
 
 
 def lowlight(image_path, model):
-    os.environ['CUDA_VISIBLE_DEVICES'] = '0'
 
     # Load image and convert to RGB
     data_lowlight = Image.open(image_path).convert('RGB')

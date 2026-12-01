@@ -3,9 +3,8 @@ import cv2
 import argparse
 from util.metrics import dsc, dice_loss, iou
 import util.consts as consts
-from utils.image_processing import apply_mask, preprocess_image
-from utils.model_utils import load_segmentation_model, predict_mask
-from utils.file_utils import create_directory, get_output_paths
+from util.loader import (apply_mask, preprocess_image, load_segmentation_model,
+                         predict_mask, create_directory, get_output_paths)
 
 def parse_arguments(parser):
     parser.add_argument('--model', default='U-Net', type=str)
@@ -27,7 +26,7 @@ create_directory(output_overlay_dir)
 custom_objs = {'dice_loss': dice_loss, 'dsc': dsc, 'iou': iou}
 model = load_segmentation_model(model_path, custom_objs)
 
-input_size_pred = (128, 128)
+input_size_pred = (256, 256)
 final_size = (224, 224)
 
 for root, dirs, files in os.walk(image_root_dir):

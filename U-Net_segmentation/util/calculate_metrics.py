@@ -10,13 +10,17 @@ from util.metrics import dsc, recall, precision, dice_loss, overall_accuracy, ja
 import util.consts as consts
 
 def Calculate_Metrics(y_test, preds, thresh= 0.5):
-    dsc_sc = dsc(y_test, preds)
-    recall_sc = recall(y_test, preds)
-    precision_sc = precision(y_test, preds)
-    dsc_loss = dice_loss(y_test, preds)
-    accuracy = overall_accuracy(y_test, preds)
-    jaccard_sc = jaccard_index(y_test, preds)
-    AUC_ROC = roc_auc_score(preds.ravel()>thresh, y_test.ravel())
+    # Ground-truth masks (interpolated when resized) and predictions are binarized at 0.5
+    y_bin = (y_test > thresh).astype(np.float32)
+    preds_bin = (preds > thresh).astype(np.float32)
+    dsc_sc = dsc(y_bin, preds_bin)
+    recall_sc = recall(y_bin, preds_bin)
+    precision_sc = precision(y_bin, preds_bin)
+    dsc_loss = dice_loss(y_bin, preds_bin)
+    accuracy = overall_accuracy(y_bin, preds_bin)
+    jaccard_sc = jaccard_index(y_bin, preds_bin)
+    # AUC computed from the predicted probability maps against the binary ground truth
+    AUC_ROC = roc_auc_score(y_bin.ravel().astype(int), preds.ravel())
     return dsc_sc, jaccard_sc, recall_sc, precision_sc, dsc_loss, accuracy, AUC_ROC
 
 def Show_Metrics(dsc_sc, jaccard_sc, recall_sc, precision_sc, dsc_loss, accuracy, AUC_ROC, thresh=0.5):
@@ -39,10 +43,10 @@ def evaluate_models_segmentation(imgs, masks, model_name, color_space, n_seeds):
     dsc_sc, jacc_sc, rec_sc, prec_sc, dsc_loss, acc, auc = ([] for _ in range(7))
 
     for idx in range(n_seeds):
-        model_path = str(os.path.join(consts.PATH_PROJECT_SEGMENTATION_MODELS, model_name, f'{model_name}-{color_space}-model-{idx}.keras'))
+        model_path = str(os.path.join(consts.PATH_PROJECT_SEGMENTATION_MODELS, model_name, f'{model_name}-{color_space}-model-opt-enhanced-{idx}.keras'))
 
         X_train, X_test, Y_train, Y_test = train_test_split(imgs, masks,  test_size=0.2, random_state=idx)
-        X_train, X_val, y_train, y_val = train_test_split(X_train, Y_train, test_size=0.15, random_state=idx)
+        X_train, X_val, y_train, y_val = train_test_split(X_train, Y_train, test_size=0.2, random_state=idx)
 
         loaded_model = load_model(model_path, compile=False)
 

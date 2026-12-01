@@ -3,8 +3,9 @@ import cv2
 import numpy as np
 from util.models_unet import *
 from tensorflow.keras.models import load_model
+from keras_unet_collection import models
 
-def load_data_segmentation(img_folder, img_row=128, img_col=128, mask_chan=3, color_spc='rgb'):
+def load_data_segmentation(img_folder, img_row=256, img_col=256, mask_chan=3, color_spc='rgb'):
     images_orig, images_orig_rgb, masks_contour = [], [], []
     img_names, mask_names, img_paths, mask_paths = [], [], [], []
 
@@ -40,10 +41,10 @@ def load_unet_model (model_name, num_channel, input_size):
         model = Network()
     
     if model_name == 'Dense-U-Net':
-        model = model= DenseUNet(input_size, channel=num_channel, use_l2_reg=False)
+        model = DenseUNet(input_size, channel=num_channel, use_l2_reg=False)
 
     if model_name == 'Attention-U-Net':
-        model = model= att_unet_2d(input_size, filter_num=[64, 128, 256, 512, 1024], n_labels=num_channel, stack_num_down=2, stack_num_up=1, activation='ReLU', atten_activation='ReLU', attention='add', output_activation='Sigmoid', batch_norm=True, pool='max', unpool=False, name='attunet')
+        model = models.att_unet_2d(input_size, filter_num=[64, 128, 256, 512, 1024], n_labels=num_channel, stack_num_down=2, stack_num_up=1, activation='ReLU', atten_activation='ReLU', attention='add', output_activation='Sigmoid', batch_norm=True, pool='max', unpool=False, name='attunet')
 
     if model_name == 'Attention-Dense-U-Net':
         model = DenseUNet_AttGate(input_size, channel=num_channel)

@@ -34,6 +34,14 @@ def freeze_layers(model):
     num_trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Total number of trainable parameters: {num_trainable_params}")
 
+def load_pretrained(model, pretrain_path, device):
+    """Loads the Zero-DCE weights pretrained on SICE into DCE-Net."""
+    state_dict = torch.load(pretrain_path, map_location=device)
+    state_dict = {k.replace("module.", ""): v for k, v in state_dict.items()}
+    model.load_state_dict(state_dict)
+    print(f"Pretrained weights loaded from: {pretrain_path}")
+
+
 def compute_loss(enhanced_image, img_lowlight, A, factor_tv, factor_spa, factor_col, factor_exp, factor_lod, factor_musiq, factor_ilniqe):
     Loss_TV = factor_tv * L_TV(A)
     loss_spa = factor_spa * torch.mean(L_spa(enhanced_image, img_lowlight))
@@ -47,7 +55,7 @@ def compute_loss(enhanced_image, img_lowlight, A, factor_tv, factor_spa, factor_
 
     return total_loss
 
-def objective(trial, train_loader, config, weight_decay):
+def objective(trial, train_loader, val_loader, config, weight_decay, pretrain_path=None):
     factor_tv = trial.suggest_int('factor_tv', 1, 300)
     factor_spa = trial.suggest_float('factor_spa', 0.1, 10)
     factor_col = trial.suggest_float('factor_col', 0.1, 10)
@@ -63,15 +71,15 @@ def objective(trial, train_loader, config, weight_decay):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     DCE_net = util.model.enhance_net_nopool().to(device)
-    DCE_net.apply(util.model.weights_init)
-    # DCE_net = util.model.enhance_net_nopool().cuda()
-    # DCE_net.apply(util.model.weights_init)
+    if pretrain_path is not None:
+        load_pretrained(DCE_net, pretrain_path, device)
+    else:
+        DCE_net.apply(util.model.weights_init)
 
     freeze_layers(DCE_net)
 
     optimizer = torch.optim.AdamW(DCE_net.parameters(), lr=lr, weight_decay=weight_decay)
     
-    total_loss = 0
     for epoch in range(5):
         print(f"\nEpoch {epoch + 1}")
         epoch_loss = 0  
@@ -85,12 +93,22 @@ def objective(trial, train_loader, config, weight_decay):
             loss.backward()
             optimizer.step()
 
-            total_loss += loss.item()
             epoch_loss += loss.item()
 
         print(f"Epoch {epoch + 1} finished. Epoch Loss: {epoch_loss / len(train_loader)}")
 
-    avg_loss = total_loss / len(train_loader)
-    print(f"\nTotal average loss for the trial: {avg_loss}")
+    # The trial is scored with the total MacroE-Net loss on the validation set
+    DCE_net.eval()
+    val_loss = 0.0
+    with torch.no_grad():
+        for img_lowlight in val_loader:
+            img_lowlight = img_lowlight.to(device)
+            enhanced_image_1, enhanced_image, A = DCE_net(img_lowlight)
+            # Weight-independent criterion: unit weights, MUSIQ and IL-NIQE rescaled to [0, 1]
+            loss = compute_loss(enhanced_image, img_lowlight, A, 1.0, 1.0, 1.0, 1.0, 1.0, 0.01, 0.01)
+            val_loss += loss.item()
 
-    return avg_loss
+    avg_val_loss = val_loss / len(val_loader)
+    print(f"\nValidation loss for the trial: {avg_val_loss}")
+
+    return avg_val_loss

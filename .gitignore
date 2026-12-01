@@ -165,3 +165,12 @@ Zero-DCE_code/data/
 Zero-DCE_code/snapshots/
 U-Net_segmentation/data/
 U-Net_segmentation/reports/
+# MacroE-Net local data, outputs and trained models
+MacroENet_code/data/**
+!MacroENet_code/data/**/
+!MacroENet_code/data/**/.gitkeep
+MacroENet_code/snapshots/*
+!MacroENet_code/snapshots/.gitkeep
+*.png
+*.pdf
+*.csv

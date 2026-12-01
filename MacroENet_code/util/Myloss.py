@@ -3,6 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.models.vgg import vgg16
 import pyiqa
+from torch.utils.checkpoint import checkpoint
 
 
 class L_color(nn.Module):
@@ -135,48 +136,85 @@ class perception_loss(nn.Module):
         # out = (h_relu_1_2, h_relu_2_2, h_relu_3_3, h_relu_4_3)
         return h_relu_4_3
 
-class LOD_Loss(nn.Module):
-    def __init__(self):
-        super(LOD_Loss, self).__init__()
+class LOD_Metric(nn.Module):
+    """Luminance ordinal distortion used for evaluation (Eq. 3 in the paper).
 
-    def forward(self, original_image, corrected_image, window_size):
-        device = original_image.device
-        lod_sum = torch.tensor(0.0, device=device)
-        num_windows = torch.tensor(0, device=device)
-        
-        for i in range(0, original_image.shape[2] - window_size + 1, window_size):
-            for j in range(0, original_image.shape[3] - window_size + 1, window_size):
-                window_original = original_image[:, :, i:i+window_size, j:j+window_size].cuda()
-                window_corrected = corrected_image[:, :, i:i+window_size, j:j+window_size].cuda()
-                
-                ordinal_original = torch.argsort(window_original.reshape(window_original.size(0), -1), dim=1).float()
-                ordinal_corrected = torch.argsort(window_corrected.reshape(window_corrected.size(0), -1), dim=1).float()
-                
-                lod_window = torch.norm(ordinal_corrected - ordinal_original, dim=1)
-                lod_sum += lod_window.sum() 
-                num_windows += lod_window.size(0) 
-        
-        lod_avg = lod_sum / num_windows.float()  
-        
-        return lod_avg
+    For every non-overlapping window (window_size x window_size pixels x 3 RGB channels),
+    it compares the permutations that sort the original and the enhanced intensities.
+    It is zero only when the intensity ordering is preserved. Not differentiable.
+    """
+    def __init__(self):
+        super(LOD_Metric, self).__init__()
+
+    @staticmethod
+    def _windows(image, window_size):
+        b, c, h, w = image.shape
+        h, w = (h // window_size) * window_size, (w // window_size) * window_size
+        x = image[:, :, :h, :w]
+        x = x.reshape(b, c, h // window_size, window_size, w // window_size, window_size)
+        x = x.permute(0, 2, 4, 1, 3, 5)
+        return x.reshape(b, -1, c * window_size * window_size)
+
+    def forward(self, original_image, corrected_image, window_size=3):
+        v = self._windows(original_image, window_size)
+        v_hat = self._windows(corrected_image, window_size)
+        perm = torch.argsort(v, dim=-1).float()
+        perm_hat = torch.argsort(v_hat, dim=-1).float()
+        return torch.norm(perm_hat - perm, dim=-1).mean()
+
+
+class LOD_Loss(nn.Module):
+    """Differentiable surrogate of LOD used as a training loss.
+
+    For every pair of intensities within each window, it penalizes pairs whose order in the
+    enhanced image is inverted with respect to the original image, using a sigmoid relaxation
+    of the order indicator. Pairs with equal original intensities are ignored.
+    """
+    def __init__(self, temperature=100.0):
+        super(LOD_Loss, self).__init__()
+        self.temperature = temperature
+
+    def forward(self, original_image, corrected_image, window_size=3):
+        v = LOD_Metric._windows(original_image, window_size)
+        v_hat = LOD_Metric._windows(corrected_image, window_size)
+        sign = torch.sign(v.unsqueeze(-1) - v.unsqueeze(-2))
+        diff_hat = v_hat.unsqueeze(-1) - v_hat.unsqueeze(-2)
+        inversion = torch.sigmoid(-self.temperature * sign * diff_hat)
+        mask = (sign != 0).float()
+        return (inversion * mask).sum() / mask.sum().clamp(min=1.0)
 
 
 class Musiq_Loss(nn.Module):
     def __init__(self):
         super(Musiq_Loss, self).__init__()
-        self.metric = pyiqa.create_metric('musiq')
+        # as_loss=True keeps the computational graph so that gradients reach DCE-Net
+        self.metric = pyiqa.create_metric('musiq', as_loss=True)
 
     def forward(self, image):
-        image_gray = torch.mean(image, dim=0, keepdim=True)  
-        score = self.metric(image_gray)
-        return score
+        # One MUSIQ score per image in the batch (range ~0-100, higher is better)
+        return self.metric(image)
     
 class ilniqe_Loss(nn.Module):
     def __init__(self):
         super(ilniqe_Loss, self).__init__()
-        self.metric = pyiqa.create_metric('ilniqe')
+        # as_loss=True keeps the computational graph so that gradients reach DCE-Net
+        self.metric = pyiqa.create_metric('ilniqe', as_loss=True)
+        self.n_failed = 0
 
     def forward(self, image):
-        image_gray = torch.mean(image, dim=0, keepdim=True) 
-        score = self.metric(image_gray)
-        return score
+        # IL-NIQE is computed image by image with gradient checkpointing to bound GPU memory;
+        # gradients are identical to computing it on the whole batch at once.
+        scores = []
+        for i in range(image.shape[0]):
+            try:
+                sc = checkpoint(self.metric, image[i:i + 1], use_reentrant=False)
+            except torch.linalg.LinAlgError:
+                # Degenerate (e.g., saturated) images make IL-NIQE ill-conditioned: skip them
+                self.n_failed += 1
+                print(f"IL-NIQE failed on a degenerate image (total skipped: {self.n_failed})")
+                continue
+            if torch.isfinite(sc).all():
+                scores.append(sc.reshape(1))
+        if not scores:
+            return torch.zeros(1, device=image.device)
+        return torch.cat(scores)

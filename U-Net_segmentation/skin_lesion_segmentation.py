@@ -23,7 +23,7 @@ coloredlogs.install(level='DEBUG', logger=logger)
 def parse_arguments(parser):
     parser.add_argument('--model', default='U-Net', type=str)
     parser.add_argument('--resize', default=True, type=bool)
-    parser.add_argument('--img_size', default=128, type=int)
+    parser.add_argument('--img_size', default=256, type=int)
     # parser.add_argument('--n_jobs', default=4, type=int)
     parser.add_argument('--color_space', default='ycrcb', type=str)
     parser.add_argument('--num_channel', default=1, type=int)
@@ -41,7 +41,7 @@ args = parse_arguments(parser)
 
 img_folder=consts.PATH_PROJECT_DATA_SEGMENTATION
 
-imgs, masks, input_size, img_names, mask_names=load_data_segmentation(img_folder=img_folder, resize=args.resize, img_row=args.img_size, img_col=args.img_size, color_spc=args.color_space)
+imgs, masks, input_size, img_names, mask_names, _ = load_data_segmentation(img_folder=img_folder, resize=args.resize, img_row=args.img_size, img_col=args.img_size, color_spc=args.color_space)
 
 
 for idx in range (args.n_seeds):
@@ -60,7 +60,7 @@ for idx in range (args.n_seeds):
 
 
     X_train, X_test, Y_train, Y_test = train_test_split(imgs, masks,  test_size=0.2, random_state=idx)
-    X_train, X_val, y_train, y_val = train_test_split(X_train, Y_train, test_size=0.15, random_state=idx)
+    X_train, X_val, y_train, y_val = train_test_split(X_train, Y_train, test_size=0.2, random_state=idx)
 
     hist = model.fit(X_train, y_train, validation_data = (X_val, y_val), batch_size=args.batch_size, epochs=args.num_epochs, verbose=1, steps_per_epoch=math.ceil(X_train.shape[0] / args.batch_size), callbacks=[learn_control, early, checkpoint])
     hist_df = pd.DataFrame(hist.history)
